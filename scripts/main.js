@@ -3,7 +3,7 @@ let practice = searchParams.get('q');
 loadSwim(`/content/${practice}.swim.json`);
 
 async function loadSwim(swim) {
-    const content = await fetch(swim)
+    await fetch(swim)
         .then(res => res.json())
         .then(res => {
             // Set the title
@@ -25,21 +25,29 @@ async function loadSwim(swim) {
 
             // Set sections
             let total = 0;
+            let item;
             res.body?.forEach(section => {
                 let sectionTitle = Object.keys(section)[0];
+                // Keep the heading, distance and first exercise on the same page.
+                item = addItem();
+                let heading = document.createElement('div');
+                heading.className = "section-heading";
+                item.appendChild(heading);
+
                 let title = document.createElement('h2');
                 title.textContent = sectionTitle;
-                document.getElementById("body").appendChild(title);
+                heading.appendChild(title);
 
                 let distance = document.createElement('p');
                 distance.className = "distance";
-                document.getElementById("body").appendChild(distance);
+                heading.appendChild(distance);
 
                 let sectionTotal = 0;
 
                 // Create exercises
                 let i = 1;
                 section[sectionTitle].forEach(data => {
+                    if (i > 1) item = addItem();
                     let exercise = document.createElement('div');
                     exercise.className = "exercise";
 
@@ -61,11 +69,10 @@ async function loadSwim(swim) {
                     description.innerText = data.cycle ? `@${data.cycle} ${data.description}` : data.description;
                     exercise.appendChild(description);
 
-                    document.getElementById("body").appendChild(exercise);
+                    item.appendChild(exercise);
                 })
 
-                let distances = document.querySelectorAll(".distance:not(#total)")
-                distances[distances.length - 1].textContent = `${sectionTotal} ${res.measurement}.`;
+                distance.textContent = `${sectionTotal} ${res.measurement}.`;
                 total += sectionTotal;
             })
 
@@ -75,6 +82,57 @@ async function loadSwim(swim) {
             totalDistance.id = "total";
             totalDistance.textContent = `${total} ${res.measurement}.`;
 
-            document.querySelector(".page").appendChild(totalDistance);
+            // Include the total in the last item's measured height.
+            (item || addItem()).appendChild(totalDistance);
         })
+
+    await document.fonts.ready;
+    paginate();
+}
+
+function addItem() {
+    const item = document.createElement('div');
+    item.className = "item";
+    document.getElementById("body").appendChild(item);
+    return item;
+}
+
+function paginate() {
+    const firstPage = document.querySelector(".page");
+    const style = getComputedStyle(firstPage);
+    const height = parseFloat(style.minHeight);
+    const padding = parseFloat(style.paddingTop);
+    let top = padding;
+    let page = firstPage;
+
+    // Measure once before moving any items. Offsets are relative to the page.
+    const items = Array.from(document.querySelectorAll(".item"), item => ({
+        item, start: item.offsetTop, end: item.offsetTop + item.offsetHeight
+    }));
+
+    // Keep up to one extra inch of content by sharing the overflow equally
+    // between the top and bottom margins, leaving at least half an inch each.
+    function fitPage(used) {
+        const overflow = used - height;
+        if (overflow > padding) return false;
+        if (overflow > 0) page.style.paddingBlock = `${padding - overflow / 2}px`;
+        return true;
+    }
+
+    if (fitPage(items[items.length - 1].end - top)) return;
+
+    items.forEach(({ item, start, end }, index) => {
+        // Move the first item off the title page only if it fits on a fresh page.
+        if (!index && (fitPage(end - top) || end - start > height + padding)) return;
+
+        if (end - top > height) {
+            const next = document.createElement('div');
+            next.className = "page";
+            page.after(next);
+            page = next;
+            top = start;
+            fitPage(end - top);
+        }
+        if (page !== firstPage) page.appendChild(item);
+    });
 }
